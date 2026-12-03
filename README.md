@@ -7,6 +7,8 @@ and the consumption-tax arithmetic.
 Paste the text of a 請求書, get back what the document actually says and what is missing
 from it. Every check runs offline — no API key required.
 
+**Live: https://tekikaku-seven.vercel.app**
+
 ![The checker flagging tax rounded line by line](docs/screenshot.jpg)
 
 *Above: the invoice declares ¥10,002 of tax on ¥99,999 at 10%. Rounding each of the three
