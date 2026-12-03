@@ -7,6 +7,12 @@ and the consumption-tax arithmetic.
 Paste the text of a 請求書, get back what the document actually says and what is missing
 from it. Every check runs offline — no API key required.
 
+![The checker flagging tax rounded line by line](docs/screenshot.jpg)
+
+*Above: the invoice declares ¥10,002 of tax on ¥99,999 at 10%. Rounding each of the three
+lines up gives that figure; rounding once per rate, as the Invoice System requires, gives
+¥9,999 or ¥10,000. The checker says so and shows both.*
+
 ```
 npm install
 npm run dev     # http://localhost:3000
