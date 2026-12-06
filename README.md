@@ -98,6 +98,9 @@ separately.*
 [`app/api/read/`](app/api/read/route.ts) does it server-side — read for one request,
 never written to disk, never logged.
 
+[`docs/sample-invoice.pdf`](docs/sample-invoice.pdf) is a 請求書 printed to PDF — download it
+and drop it into the live demo if you do not have a Japanese invoice to hand.
+
 A **scan has no text layer**, and that matters here: paper invoices still arrive by post in
 Japan and get photographed. Handing the parser an empty string would blame the invoice for
 the reader's limitation, so a scan is refused by name — *no text layer, run it through OCR
