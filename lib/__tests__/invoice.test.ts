@@ -135,3 +135,45 @@ describe("validateInvoice", () => {
     }
   });
 });
+
+describe("parseInvoice - text as PDF extraction actually produces it", () => {
+  // Printing this project's own sample through Chrome and extracting the text
+  // gives Kangxi radicals where the ideographs should be: U+2F47 for HI,
+  // U+2F49 for TSUKI, U+2FA6 for KIN. The lines below are that output, verbatim,
+  // and they are the reason parseInvoice normalises with NFKC.
+  const fromPdf = [
+    "請求書",
+    "みどり商事 株式会社 御中",
+    "請求⽇: 令和7年3⽉31⽇",
+    "株式会社シズカ工房",
+    "登録番号: T5010001008697",
+    "品目 数量 単価 ⾦額",
+    "ウェブサイト デザイン制作 1 80,000 80,000",
+    "10%対象 (税抜) 100,000 消費税額 10,000",
+    "合計 110,000",
+  ].join("\n");
+
+  it("reads the date through a Kangxi radical", () => {
+    expect(parseInvoice(fromPdf).date?.iso).toBe("2025-03-31");
+  });
+
+  it("still finds issuer, recipient and registration number", () => {
+    const parsed = parseInvoice(fromPdf);
+    expect(parsed.registrationNumber).toBe("T5010001008697");
+    expect(parsed.issuer).toContain("シズカ工房");
+    expect(parsed.recipient).toContain("みどり商事");
+  });
+
+  it("validates the particulars it could not have matched before", () => {
+    const result = validateInvoice(parseInvoice(fromPdf), "standard");
+    expect(result.findings.find((f) => f.id === "date")?.status).toBe("ok");
+    expect(result.findings.find((f) => f.id === "registration")?.status).toBe("ok");
+  });
+
+  it("recognises the single-character company mark, which NFKC expands", () => {
+    const parsed = parseInvoice(
+      ["㈱シズカ工房", "登録番号: T5010001008697", "みどり商事 御中", "合計 110,000"].join("\n"),
+    );
+    expect(parsed.issuer).toContain("(株)シズカ工房");
+  });
+});

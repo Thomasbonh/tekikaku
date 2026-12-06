@@ -123,6 +123,20 @@ export const UI: Record<Lang, Dict> = {
     lookupBusy: "照会中…",
     requirements: "記載事項",
     emptyState: "左のサンプルを選ぶか、請求書のテキストを貼り付けてください。",
+    dropPdf: "PDFをドロップ、またはクリックして選択",
+    dropHint: "テキスト層のあるPDFのみ、4MBまで。サーバー上で一度読み取り、保存しません。",
+    dropBusy: "読み取り中…",
+    readFrom: "{name}（{pages}ページ）から読み取りました",
+    or: "または",
+    "read.not-a-pdf": "PDFファイルではありません。",
+    "read.empty-document": "ファイルが空です。",
+    "read.too-large": "ファイルが大きすぎます（4MBまで）。",
+    "read.no-text-layer":
+      "テキスト層がありません。スキャンした紙の請求書と思われます。OCRを通すか、テキストを貼り付けてください。",
+    "read.unreadable": "PDFを読み取れませんでした。",
+    lookupResult: "国税庁 公表システムの応答",
+    lookupShapeNote:
+      "応答の項目名は第二編（PDF）にしか記載がないため、整形せずそのまま表示しています。",
     legalNote:
       "本ツールは記載事項の形式確認を行うものであり、税務上の判断を保証するものではありません。",
   },
@@ -159,6 +173,20 @@ export const UI: Record<Lang, Dict> = {
     lookupBusy: "Looking up…",
     requirements: "Mandatory particulars",
     emptyState: "Pick a sample on the left, or paste the text of an invoice.",
+    dropPdf: "Drop a PDF invoice here, or click to choose one",
+    dropHint: "PDF with a text layer, up to 4 MB. Read once on the server, never stored.",
+    dropBusy: "Reading…",
+    readFrom: "Read from {name} ({pages} page(s))",
+    or: "or",
+    "read.not-a-pdf": "That is not a PDF.",
+    "read.empty-document": "The file is empty.",
+    "read.too-large": "The file is too large (4 MB maximum).",
+    "read.no-text-layer":
+      "No text layer — this looks like a scan of a paper invoice. Run it through OCR, or paste the text instead.",
+    "read.unreadable": "The PDF could not be read.",
+    lookupResult: "Response from the NTA register",
+    lookupShapeNote:
+      "The field names are specified only in the NTA's PDF, so the response is shown as it arrives rather than reformatted on a guess.",
     legalNote:
       "This tool checks the form of a document. It is not tax advice and guarantees nothing about your filing.",
   },

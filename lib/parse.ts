@@ -11,14 +11,19 @@ import type { ParsedInvoice, RateBlock, TaxRate } from "./types";
  * it could not find rather than guessing.
  */
 
+/**
+ * Unicode NFKC, which is doing more work here than it looks.
+ *
+ * Besides the obvious — full-width digits, ％, ：, ，, ideographic and
+ * non-breaking spaces, half-width katakana — it repairs a class of damage
+ * that real invoice PDFs arrive with: generators that map CJK glyphs to the
+ * Kangxi radical block instead of the ideographs. Printing this project's own
+ * sample invoice to PDF through Chrome produces 請求⽇ (U+2F47 KANGXI RADICAL
+ * SUN), not 請求日, and every label match would miss by one code point.
+ * NFKC folds U+2F47 back to 日. CJK compatibility ideographs go the same way.
+ */
 function normalize(text: string): string {
-  return text
-    .replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0))
-    .replace(/[％]/g, "%")
-    .replace(/[￥]/g, "¥")
-    .replace(/[，]/g, ",")
-    .replace(/[：]/g, ":")
-    .replace(/ /g, " ");
+  return text.normalize("NFKC");
 }
 
 /** Every yen amount on a line, in order. */
@@ -42,11 +47,11 @@ function rateOf(line: string): TaxRate | null {
   return null;
 }
 
-const ISSUER_HINT = /(株式会社|有限会社|合同会社|合資会社|合名会社|個人事業主)/;
+// ㈱ and ㈲ are everywhere on Japanese invoices; NFKC turns them into (株) and (有).
+const ISSUER_HINT = /(株式会社|有限会社|合同会社|合資会社|合名会社|個人事業主|\(株\)|\(有\))/;
 const RECIPIENT_HINT = /(御中|様)\s*$/;
 const TAX_LABEL = /(消費税|税額)/;
 const GROSS_LABEL = /(税込)/;
-const NET_LABEL = /(税抜|本体)/;
 const TOTAL_LABEL = /(合計|ご請求金額|請求金額|総額|お支払金額)/;
 const DATE_LABEL = /(請求日|発行日|取引(年月)?日|日付|年月日)/;
 

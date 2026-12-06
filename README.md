@@ -4,8 +4,8 @@ Checks a Japanese invoice against the **Invoice System** (インボイス制度,
 1 October 2023): the six mandatory particulars, the registration number's check digit,
 and the consumption-tax arithmetic.
 
-Paste the text of a 請求書, get back what the document actually says and what is missing
-from it. Every check runs offline — no API key required.
+Drop in a PDF 請求書, or paste its text, and get back what the document actually says and
+what is missing from it. Every check runs offline — no API key required.
 
 **Live: https://tekikaku-seven.vercel.app**
 
@@ -18,7 +18,7 @@ lines up gives that figure; rounding once per rate, as the Invoice System requir
 ```
 npm install
 npm run dev     # http://localhost:3000
-npm test        # 48 tests
+npm test        # 60 tests
 ```
 
 ---
@@ -86,6 +86,41 @@ resolve to an ISO date, and a date before 2023-10-01 raises a warning.
 
 ---
 
+## PDF in
+
+![A PDF invoice read and checked against the six particulars](docs/screenshot-pdf.jpg)
+
+*Above: a 請求書 printed to PDF, dropped in, read, and checked — issuer, registration
+number, recipient, 令和7年3月31日 resolved to 2025-03-31, and the 10% and 8% blocks placed
+separately.*
+
+`lib/pdf.ts` pulls the text layer out of an uploaded PDF with `unpdf`, and
+[`app/api/read/`](app/api/read/route.ts) does it server-side — read for one request,
+never written to disk, never logged.
+
+A **scan has no text layer**, and that matters here: paper invoices still arrive by post in
+Japan and get photographed. Handing the parser an empty string would blame the invoice for
+the reader's limitation, so a scan is refused by name — *no text layer, run it through OCR
+or paste the text* — along with the other four reasons a file can fail (not a PDF, empty,
+over 4 MB, unreadable).
+
+### What the text layer actually looks like
+
+Printing this project's own sample invoice through Chrome and extracting it gives:
+
+```
+請求⽇: 令和7年3⽉31⽇      ← U+2F47 KANGXI RADICAL SUN, not 日 (U+65E5)
+```
+
+PDF generators map CJK glyphs to the **Kangxi radical block** often enough that it is not
+an edge case, and every label match in the parser would miss by one code point. So
+`parseInvoice` normalises with **NFKC**, which folds those radicals and the CJK
+compatibility ideographs back to the real characters — and, in the same pass, full-width
+digits, ％, ：, ，, ideographic spaces and half-width katakana. ㈱ becomes `(株)`, which
+the issuer heuristic now recognises.
+
+Three tests pin this: remove the NFKC call and they fail.
+
 ## 国税庁 Web-API (optional)
 
 The NTA publishes a lookup API for the register of qualified invoice issuers. It is free,
@@ -119,9 +154,11 @@ lib/era.ts        和暦 / 西暦 dates
 lib/tax.ts        per-rate tax, the three rounding directions
 lib/parse.ts      reads invoice text into a structured document
 lib/validate.ts   the six particulars + arithmetic, as a list of findings
+lib/pdf.ts        PDF in: text layer out, or a named reason
 lib/i18n.ts       every message in Japanese and English
 lib/samples.ts    five documents: three that pass, two that fail on purpose
 app/page.tsx      the UI — live, no submit button
+app/api/read/     PDF upload, read in memory and discarded
 app/api/nta/      server-side proxy to the NTA register
 ```
 
@@ -133,8 +170,8 @@ the tests assert on them.
 
 ## Known limits
 
-- **Text in, not PDF in.** Pulling the text out of a PDF (`unpdf`) is the next step; the
-  parser already takes whatever text it is given.
+- **Text layer in, not scans.** A photographed invoice needs OCR first; the reader says so
+  rather than returning an empty document.
 - **The parser is heuristic.** There is no standard layout for a 請求書 — every accounting
   package prints its own. It reads the shapes that actually occur and reports what it could
   not find instead of guessing. The five samples pin the behaviour.

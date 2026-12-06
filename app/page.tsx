@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { type Lang, t, ui } from "@/lib/i18n";
 import { parseInvoice } from "@/lib/parse";
 import { SAMPLES } from "@/lib/samples";
@@ -11,6 +11,13 @@ import { validateInvoice } from "@/lib/validate";
 interface LookupState {
   status: "idle" | "busy" | "done" | "off" | "error";
   message?: string;
+  payload?: unknown;
+  attribution?: string;
+}
+
+interface SourceFile {
+  name: string;
+  pages: number;
 }
 
 export default function Page() {
@@ -19,6 +26,9 @@ export default function Page() {
   const [kind, setKind] = useState<InvoiceKind>("standard");
   const [activeSample, setActiveSample] = useState<string | null>(null);
   const [lookup, setLookup] = useState<LookupState>({ status: "idle" });
+  const [source, setSource] = useState<SourceFile | null>(null);
+  const [reading, setReading] = useState(false);
+  const [readError, setReadError] = useState<string | null>(null);
 
   const parsed = useMemo(() => (text.trim() ? parseInvoice(text) : null), [text]);
   const result = useMemo(() => (parsed ? validateInvoice(parsed, kind) : null), [parsed, kind]);
@@ -30,6 +40,31 @@ export default function Page() {
     setKind(sample.kind);
     setActiveSample(id);
     setLookup({ status: "idle" });
+    setSource(null);
+    setReadError(null);
+  }
+
+  async function readFile(file: File) {
+    setReading(true);
+    setReadError(null);
+    try {
+      const body = new FormData();
+      body.append("file", file);
+      const res = await fetch("/api/read", { method: "POST", body });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        setReadError(`read.${data.reason ?? "unreadable"}`);
+        return;
+      }
+      setText(data.text);
+      setActiveSample(null);
+      setLookup({ status: "idle" });
+      setSource({ name: data.name, pages: data.pageCount });
+    } catch {
+      setReadError("read.unreadable");
+    } finally {
+      setReading(false);
+    }
   }
 
   async function runLookup() {
@@ -45,7 +80,8 @@ export default function Page() {
       } else {
         setLookup({
           status: "done",
-          message: JSON.stringify(body.data ?? body.raw ?? body).slice(0, 400),
+          payload: body.data ?? body.raw ?? body,
+          attribution: typeof body.attribution === "string" ? body.attribution : undefined,
         });
       }
     } catch (e) {
@@ -113,6 +149,14 @@ export default function Page() {
             </div>
           </div>
 
+          <DropZone lang={lang} busy={reading} onFile={readFile} />
+
+          {readError && (
+            <p className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+              {ui(lang, readError)}
+            </p>
+          )}
+
           <div>
             <div className="mb-2 flex items-center justify-between">
               <h2 className="text-xs font-semibold tracking-widest text-stone-500 uppercase">
@@ -123,6 +167,8 @@ export default function Page() {
                   onClick={() => {
                     setText("");
                     setActiveSample(null);
+                    setSource(null);
+                    setReadError(null);
                   }}
                   className="text-xs text-stone-500 underline-offset-2 hover:underline"
                 >
@@ -130,11 +176,17 @@ export default function Page() {
                 </button>
               )}
             </div>
+            {source && (
+              <p className="mb-1.5 text-xs text-stone-500">
+                {ui(lang, "readFrom", { name: source.name, pages: source.pages })}
+              </p>
+            )}
             <textarea
               value={text}
               onChange={(e) => {
                 setText(e.target.value);
                 setActiveSample(null);
+                setSource(null);
               }}
               rows={16}
               spellCheck={false}
@@ -181,6 +233,62 @@ export default function Page() {
         </section>
       </div>
     </main>
+  );
+}
+
+function DropZone({
+  lang,
+  busy,
+  onFile,
+}: {
+  lang: Lang;
+  busy: boolean;
+  onFile: (file: File) => void;
+}) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [over, setOver] = useState(false);
+
+  function take(files: FileList | null) {
+    const file = files?.[0];
+    if (file) onFile(file);
+  }
+
+  return (
+    <div>
+      <input
+        ref={inputRef}
+        type="file"
+        accept="application/pdf,.pdf"
+        className="hidden"
+        onChange={(e) => {
+          take(e.target.files);
+          e.target.value = "";
+        }}
+      />
+      <button
+        type="button"
+        disabled={busy}
+        onClick={() => inputRef.current?.click()}
+        onDragOver={(e) => {
+          e.preventDefault();
+          setOver(true);
+        }}
+        onDragLeave={() => setOver(false)}
+        onDrop={(e) => {
+          e.preventDefault();
+          setOver(false);
+          take(e.dataTransfer.files);
+        }}
+        className={`w-full rounded-lg border border-dashed px-4 py-6 text-center transition disabled:opacity-60 ${
+          over ? "border-stone-900 bg-white" : "border-stone-300 bg-white hover:border-stone-400"
+        }`}
+      >
+        <span className="block text-sm font-medium text-stone-700">
+          {busy ? ui(lang, "dropBusy") : ui(lang, "dropPdf")}
+        </span>
+        <span className="mt-1 block text-xs text-stone-500">{ui(lang, "dropHint")}</span>
+      </button>
+    </div>
   );
 }
 
@@ -291,7 +399,25 @@ function Extracted({
             {lookup.status === "busy" ? ui(lang, "lookupBusy") : ui(lang, "lookup")}
           </button>
           {lookup.message && (
-            <p className="mt-2 text-xs break-all text-stone-500">{lookup.message}</p>
+            <p className="mt-2 text-xs leading-relaxed text-stone-500">{lookup.message}</p>
+          )}
+          {lookup.status === "done" && (
+            <div className="mt-3 space-y-2">
+              <h3 className="text-xs font-semibold tracking-widest text-stone-500 uppercase">
+                {ui(lang, "lookupResult")}
+              </h3>
+              <pre className="max-h-56 overflow-auto rounded-md border border-stone-200 bg-stone-50 p-2.5 font-mono text-[11px] leading-relaxed whitespace-pre-wrap">
+                {typeof lookup.payload === "string"
+                  ? lookup.payload
+                  : JSON.stringify(lookup.payload, null, 2)}
+              </pre>
+              <p className="text-[11px] leading-relaxed text-stone-400">
+                {ui(lang, "lookupShapeNote")}
+              </p>
+              {lookup.attribution && (
+                <p className="text-[11px] leading-relaxed text-stone-400">{lookup.attribution}</p>
+              )}
+            </div>
           )}
         </div>
       )}
