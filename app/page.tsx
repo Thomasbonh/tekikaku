@@ -8,11 +8,23 @@ import { formatYen } from "@/lib/tax";
 import type { Finding, InvoiceKind, ParsedInvoice, ValidationResult } from "@/lib/types";
 import { validateInvoice } from "@/lib/validate";
 
+/** What /api/nta returns on success (see app/api/nta/route.ts). */
+interface LookupResult {
+  status: "registered" | "not-yet-registered" | "expired" | "revoked" | "not-found";
+  asOf: string | null;
+  name: string | null;
+  registrationDate: string | null;
+  expireDate: string | null;
+  disposalDate: string | null;
+  lastUpdateDate: string;
+  environment: "production" | "verification";
+  attribution: string;
+}
+
 interface LookupState {
   status: "idle" | "busy" | "done" | "off" | "error";
   message?: string;
-  payload?: unknown;
-  attribution?: string;
+  result?: LookupResult;
 }
 
 interface SourceFile {
@@ -71,18 +83,21 @@ export default function Page() {
     if (!parsed?.registrationNumber) return;
     setLookup({ status: "busy" });
     try {
-      const res = await fetch(`/api/nta?number=${encodeURIComponent(parsed.registrationNumber)}`);
+      // Ask about the invoice's own date: registration has to hold on the
+      // day of the transaction, not merely today.
+      const query = new URLSearchParams({ number: parsed.registrationNumber });
+      if (parsed.date) query.set("date", parsed.date.iso);
+      const res = await fetch(`/api/nta?${query}`);
       const body = await res.json();
       if (res.status === 503) {
         setLookup({ status: "off", message: ui(lang, "lookupOff") });
       } else if (!res.ok) {
-        setLookup({ status: "error", message: String(body.error ?? "error") });
+        const detail = [body.status, body.code, body.meaning ?? body.reason ?? body.error]
+          .filter(Boolean)
+          .join(" · ");
+        setLookup({ status: "error", message: `${ui(lang, "lookupFailed")} (${detail})` });
       } else {
-        setLookup({
-          status: "done",
-          payload: body.data ?? body.raw ?? body,
-          attribution: typeof body.attribution === "string" ? body.attribution : undefined,
-        });
+        setLookup({ status: "done", result: body as LookupResult });
       }
     } catch (e) {
       setLookup({ status: "error", message: String(e) });
@@ -401,26 +416,59 @@ function Extracted({
           {lookup.message && (
             <p className="mt-2 text-xs leading-relaxed text-stone-500">{lookup.message}</p>
           )}
-          {lookup.status === "done" && (
-            <div className="mt-3 space-y-2">
-              <h3 className="text-xs font-semibold tracking-widest text-stone-500 uppercase">
-                {ui(lang, "lookupResult")}
-              </h3>
-              <pre className="max-h-56 overflow-auto rounded-md border border-stone-200 bg-stone-50 p-2.5 font-mono text-[11px] leading-relaxed whitespace-pre-wrap">
-                {typeof lookup.payload === "string"
-                  ? lookup.payload
-                  : JSON.stringify(lookup.payload, null, 2)}
-              </pre>
-              <p className="text-[11px] leading-relaxed text-stone-400">
-                {ui(lang, "lookupShapeNote")}
-              </p>
-              {lookup.attribution && (
-                <p className="text-[11px] leading-relaxed text-stone-400">{lookup.attribution}</p>
-              )}
-            </div>
+          {lookup.status === "done" && lookup.result && (
+            <LookupResultView lang={lang} result={lookup.result} issuer={parsed.issuer} />
           )}
         </div>
       )}
+    </div>
+  );
+}
+
+function LookupResultView({
+  lang,
+  result,
+  issuer,
+}: {
+  lang: Lang;
+  result: LookupResult;
+  issuer: string | null;
+}) {
+  const good = result.status === "registered";
+  const rows: [string, string | null][] = [
+    [ui(lang, "lookupName"), result.name],
+    [ui(lang, "lookupOnInvoice"), issuer],
+    [ui(lang, "lookupRegistered"), result.registrationDate],
+    [ui(lang, "lookupExpired"), result.expireDate],
+    [ui(lang, "lookupRevoked"), result.disposalDate],
+  ];
+  return (
+    <div className="mt-3 space-y-2">
+      <h3 className="text-xs font-semibold tracking-widest text-stone-500 uppercase">
+        {ui(lang, "lookupResult")}
+        {result.environment === "verification" && (
+          <span className="ml-2 normal-case tracking-normal text-amber-700">
+            {ui(lang, "lookupVerificationEnv")}
+          </span>
+        )}
+      </h3>
+      <p className={`text-sm font-medium ${good ? "text-emerald-800" : "text-red-800"}`}>
+        {good ? "✓ " : "✕ "}
+        {ui(lang, `lookup.${result.status}`, { date: result.asOf ?? ui(lang, "lookupToday") })}
+      </p>
+      <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-xs">
+        {rows
+          .filter(([, v]) => v)
+          .map(([label, value]) => (
+            <div key={label} className="contents">
+              <dt className="text-stone-500">{label}</dt>
+              <dd>{value}</dd>
+            </div>
+          ))}
+      </dl>
+      <p className="text-[11px] leading-relaxed text-stone-400">
+        {ui(lang, "lookupUpdated", { date: result.lastUpdateDate })} {result.attribution}
+      </p>
     </div>
   );
 }

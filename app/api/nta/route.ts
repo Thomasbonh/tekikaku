@@ -1,45 +1,72 @@
-import { verifyRegistrationNumber } from "@/lib/number";
+import {
+  NTA_ATTRIBUTION,
+  NTA_HOSTS,
+  type NtaEnvironment,
+  buildNumUrl,
+  buildValidUrl,
+  describeNtaStatus,
+  parseNtaError,
+  parseNtaJson,
+  publishedName,
+  recordFor,
+  registrationStatus,
+} from "@/lib/nta";
+import { normalizeRegistrationNumber, verifyRegistrationNumber } from "@/lib/number";
 
 /**
- * Proxy to the 国税庁 適格請求書発行事業者公表システム Web-API.
+ * Proxy to the 国税庁 適格請求書発行事業者公表システム Web-API (see lib/nta.ts
+ * for the spec it follows).
  *
- * Why a server route at all: the NTA API needs an application ID, which must
- * not reach the browser, and it does not serve CORS headers.
+ * Why a server route at all: the application ID must not reach the browser,
+ * and the API does not serve CORS headers.
  *
- * Status: the application ID is issued free of charge, but only after a
- * two-step registration and a review by the 軽減税率・インボイス制度対応室
- * (reckon on one week to a month). Until one is configured, the app runs
- * fully offline — format and check-digit verification need no API at all.
+ *   GET /api/nta?number=T…            → /1/num   (latest published record)
+ *   GET /api/nta?number=T…&date=Y-M-D → /1/valid (record in force that day)
  *
- * The exact request shape (path, parameter names, `type` values) is specified
- * in the NTA's 第二編 PDF:
- *   https://www.invoice-kohyo.nta.go.jp/files/k-web-api-kinou.pdf
- * It is not published as HTML, so every piece of it is overridable by env var
- * rather than hard-coded on a guess:
+ * The date is the invoice's 取引年月日: what matters for 仕入税額控除 is
+ * whether the issuer was registered when the transaction happened, not today.
  *
- *   NTA_APP_ID        the application ID (required to enable lookups)
- *   NTA_API_BASE      default https://api.invoice-kohyo.nta.go.jp
- *   NTA_API_VERSION   default 1
- *   NTA_API_TYPE      response format code, default 21
+ * Configuration (all optional — without NTA_APP_ID the app runs offline):
  *
- * Note: the NTA's terms require any public service built on this data to
- * display a notice saying the National Tax Agency does not guarantee it.
- * See NTA_ATTRIBUTION below; the UI renders it with every lookup result.
+ *   NTA_APP_ID    アプリケーションID (13 digits). Free, but issued only after
+ *                 a registration and a review by the NTA.
+ *   NTA_API_ENV   "production" (default) or "verification" for the 検証環境,
+ *                 which answers with fictitious sample data.
+ *   NTA_API_BASE  full override of the host, for tests or a proxy.
+ *
+ * The API's terms of use require NTA_ATTRIBUTION to be shown with the data;
+ * it is returned with every result and the UI renders it.
  */
 
-export const NTA_ATTRIBUTION =
-  "このサービスは、適格請求書発行事業者公表システムWeb-API機能を利用して取得した情報をもとに作成しているが、サービスの内容は国税庁によって保証されたものではない。";
+const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+function environment(): NtaEnvironment {
+  return process.env.NTA_API_ENV === "verification" ? "verification" : "production";
+}
 
 export async function GET(request: Request) {
   const url = new URL(request.url);
   const raw = url.searchParams.get("number");
+  const date = url.searchParams.get("date");
+  const env = environment();
 
+  // The 検証環境's sample numbers (e.g. T8040001999011) are fictitious and do
+  // not carry a valid check digit, so there only the T + 13 digits format is
+  // enforced. Against the real register, a number that fails the check digit
+  // cannot exist and is rejected before spending a request on it.
   const verdict = verifyRegistrationNumber(raw);
-  if (!verdict.ok) {
+  const formatOnly =
+    env === "verification" && !verdict.ok && verdict.reason === "bad-check-digit";
+  if (!verdict.ok && !formatOnly) {
     return Response.json(
       { ok: false, error: "invalid-number", reason: verdict.reason },
       { status: 400 },
     );
+  }
+  const number = verdict.ok ? verdict.normalized : normalizeRegistrationNumber(raw ?? "");
+
+  if (date !== null && !ISO_DAY.test(date)) {
+    return Response.json({ ok: false, error: "invalid-date" }, { status: 400 });
   }
 
   const appId = process.env.NTA_APP_ID;
@@ -55,44 +82,18 @@ export async function GET(request: Request) {
     );
   }
 
-  const base = process.env.NTA_API_BASE ?? "https://api.invoice-kohyo.nta.go.jp";
-  const version = process.env.NTA_API_VERSION ?? "1";
-  const type = process.env.NTA_API_TYPE ?? "21";
+  const base = process.env.NTA_API_BASE || NTA_HOSTS[env];
+  const target = date
+    ? buildValidUrl({ base, appId, numbers: [number], day: date })
+    : buildNumUrl({ base, appId, numbers: [number] });
+  const endpoint = date ? "valid" : "num";
 
-  const target = new URL(`${base.replace(/\/$/, "")}/${version}/num`);
-  target.searchParams.set("id", appId);
-  target.searchParams.set("number", verdict.digits);
-  target.searchParams.set("type", type);
-
+  let upstream: Response;
   try {
-    const upstream = await fetch(target, {
-      headers: { Accept: "application/json, application/xml;q=0.9, */*;q=0.8" },
-      // The published register changes daily at most.
+    upstream = await fetch(target, {
+      headers: { Accept: "application/json" },
+      // The register is updated daily at most.
       next: { revalidate: 3600 },
-    });
-
-    const body = await upstream.text();
-
-    if (!upstream.ok) {
-      return Response.json(
-        { ok: false, configured: true, error: "upstream", status: upstream.status, body: body.slice(0, 500) },
-        { status: 502 },
-      );
-    }
-
-    const contentType = upstream.headers.get("content-type") ?? "";
-    const payload = contentType.includes("json") ? safeJson(body) : null;
-
-    return Response.json({
-      ok: true,
-      configured: true,
-      number: verdict.normalized,
-      contentType,
-      data: payload,
-      // Keep the raw body when it is not JSON: the first real response is how
-      // you find out what the PDF actually meant.
-      raw: payload === null ? body.slice(0, 4000) : undefined,
-      attribution: NTA_ATTRIBUTION,
     });
   } catch (error) {
     return Response.json(
@@ -100,12 +101,53 @@ export async function GET(request: Request) {
       { status: 502 },
     );
   }
-}
 
-function safeJson(text: string): unknown {
-  try {
-    return JSON.parse(text);
-  } catch {
-    return null;
+  const body = await upstream.text();
+
+  if (!upstream.ok) {
+    const { code, message } = parseNtaError(body);
+    return Response.json(
+      {
+        ok: false,
+        configured: true,
+        error: "upstream",
+        status: upstream.status,
+        meaning: describeNtaStatus(upstream.status),
+        code,
+        message: message.slice(0, 300),
+      },
+      { status: 502 },
+    );
   }
+
+  let parsed;
+  try {
+    parsed = parseNtaJson(body);
+  } catch {
+    return Response.json(
+      { ok: false, configured: true, error: "unexpected-body", body: body.slice(0, 500) },
+      { status: 502 },
+    );
+  }
+
+  const record = recordFor(parsed, number);
+  const result = registrationStatus(record, date);
+
+  return Response.json({
+    ok: true,
+    configured: true,
+    environment: env,
+    endpoint,
+    number,
+    checkDigitSkipped: formatOnly,
+    status: result.status,
+    asOf: result.asOf,
+    name: record ? publishedName(record) : null,
+    registrationDate: record?.registrationDate || null,
+    expireDate: record?.expireDate || null,
+    disposalDate: record?.disposalDate || null,
+    lastUpdateDate: parsed.lastUpdateDate,
+    record,
+    attribution: NTA_ATTRIBUTION,
+  });
 }
