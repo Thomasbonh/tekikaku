@@ -54,6 +54,10 @@ const TAX_LABEL = /(消費税|税額)/;
 const GROSS_LABEL = /(税込)/;
 const TOTAL_LABEL = /(合計|ご請求金額|請求金額|総額|お支払金額)/;
 const DATE_LABEL = /(請求日|発行日|取引(年月)?日|日付|年月日)/;
+const CONTACT_LINE = /(TEL|FAX|電話|〒|E-?mail|https?:)/i;
+const ADDRESS_LINE = /^(住所\s*:?\s*)?(東京都|北海道|京都府|大阪府|.{2,3}県)/;
+/** Something written as a price: ¥ / 円, digit grouping, or a trailing number. */
+const PRICE = /¥\s*\d|\d\s*円|\d{1,3}(?:,\d{3})+|(?:^|\s)\d{2,}\s*$/;
 
 function upsert(blocks: Map<TaxRate, RateBlock>, rate: TaxRate): RateBlock {
   const found = blocks.get(rate);
@@ -172,13 +176,18 @@ export function parseInvoice(rawInput: string): ParsedInvoice {
   const reducedRateMarked = (hasMark && explainsMark) || /軽減税率対象/.test(text);
 
   // ── 取引内容 ────────────────────────────────────────────────
+  // An item line is words plus a price. Addresses (渋谷区神宮前1-2-3), phone
+  // numbers and postcodes also mix words and digits, and must not be enough
+  // to satisfy ③ on an invoice that lists no item at all.
   const items = lines.filter((line) => {
     if (rateOf(line) !== null) return false;
     if (TOTAL_LABEL.test(line) || TAX_LABEL.test(line)) return false;
     if (DATE_LABEL.test(line) || parseJapaneseDate(line)) return false;
     if (RECIPIENT_HINT.test(line) || ISSUER_HINT.test(line)) return false;
     if (/登録番号|請求書|御請求/.test(line)) return false;
-    return amountsOf(line).length > 0 && /[ぁ-んァ-ヶ一-龠A-Za-z]/.test(line);
+    if (findRegistrationNumbers(line).length > 0) return false;
+    if (CONTACT_LINE.test(line) || ADDRESS_LINE.test(line)) return false;
+    return PRICE.test(line) && /[ぁ-んァ-ヶ一-龠A-Za-z]/.test(line);
   });
 
   // ── 合計 ────────────────────────────────────────────────────

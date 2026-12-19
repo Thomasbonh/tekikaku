@@ -1,10 +1,10 @@
 import { isBeforeInvoiceSystem } from "./era";
 import { verifyRegistrationNumber } from "./number";
 import { checkBlock, sumBlocks } from "./tax";
+import type { Finding, InvoiceKind, ParsedInvoice, Status, ValidationResult } from "./types";
 
 /** 10002 → "10,002" — readable inside a sentence, in either language. */
 const n = (v: number) => v.toLocaleString("ja-JP");
-import type { Finding, InvoiceKind, ParsedInvoice, Status, ValidationResult } from "./types";
 
 /**
  * 適格請求書の記載事項 — the six particulars an invoice must carry to let the
@@ -71,6 +71,13 @@ export function validateInvoice(parsed: ParsedInvoice, kind: InvoiceKind = "stan
   // ── ② 取引年月日 ────────────────────────────────────────────
   if (!parsed.date) {
     findings.push(finding("date", "②", "error", "date.missing"));
+  } else if (parsed.date.eraOutOfRange) {
+    findings.push(
+      finding("date", "②", "warning", "date.eraOutOfRange", {
+        evidence: parsed.date.source,
+        data: { source: parsed.date.source, era: parsed.date.era ?? "", iso: parsed.date.iso },
+      }),
+    );
   } else if (isBeforeInvoiceSystem(parsed.date.iso)) {
     findings.push(
       finding("date", "②", "warning", "date.beforeSystem", {

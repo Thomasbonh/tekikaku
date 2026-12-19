@@ -19,6 +19,8 @@ export const MESSAGES: Record<Lang, Dict> = {
     "date.found": "取引年月日：{iso}",
     "date.missing": "取引年月日が読み取れません。",
     "date.beforeSystem": "日付（{iso}）がインボイス制度開始日（2023年10月1日）より前です。",
+    "date.eraOutOfRange":
+      "「{source}」は存在しない和暦です（{era}の期間外）。改元時に更新されていない発行システムでよく見られます。",
 
     "items.found": "取引内容を {count} 行検出しました。",
     "items.missing": "取引内容が読み取れません。",
@@ -60,6 +62,8 @@ export const MESSAGES: Record<Lang, Dict> = {
 
     "date.found": "Transaction date: {iso}",
     "date.missing": "No transaction date could be read.",
+    "date.eraOutOfRange":
+      "\"{source}\" is not a real date: it falls outside the {era} era. Typical of invoicing software not updated for the 2019 era change.",
     "date.beforeSystem":
       "The date ({iso}) is before the Invoice System came into force on 1 Oct 2023.",
 
@@ -134,9 +138,21 @@ export const UI: Record<Lang, Dict> = {
     "read.no-text-layer":
       "テキスト層がありません。スキャンした紙の請求書と思われます。OCRを通すか、テキストを貼り付けてください。",
     "read.unreadable": "PDFを読み取れませんでした。",
-    lookupResult: "国税庁 公表システムの応答",
-    lookupShapeNote:
-      "応答の項目名は第二編（PDF）にしか記載がないため、整形せずそのまま表示しています。",
+    lookupResult: "国税庁 公表システムの照会結果",
+    lookupFailed: "照会できませんでした",
+    lookupVerificationEnv: "検証環境（架空のサンプルデータ）",
+    lookupToday: "現時点",
+    "lookup.registered": "{date} 時点で適格請求書発行事業者として登録されています。",
+    "lookup.not-yet-registered": "{date} 時点ではまだ登録されていません（登録日より前の取引）。",
+    "lookup.expired": "{date} 時点で登録が失効しています。",
+    "lookup.revoked": "{date} 時点で登録が取り消されています。",
+    "lookup.not-found": "公表システムにこの登録番号の公表情報がありません。",
+    lookupName: "公表されている名称",
+    lookupOnInvoice: "請求書上の名称",
+    lookupRegistered: "登録年月日",
+    lookupExpired: "失効年月日",
+    lookupRevoked: "取消年月日",
+    lookupUpdated: "公表情報の最終更新日 {date}。",
     legalNote:
       "本ツールは記載事項の形式確認を行うものであり、税務上の判断を保証するものではありません。",
   },
@@ -184,9 +200,21 @@ export const UI: Record<Lang, Dict> = {
     "read.no-text-layer":
       "No text layer — this looks like a scan of a paper invoice. Run it through OCR, or paste the text instead.",
     "read.unreadable": "The PDF could not be read.",
-    lookupResult: "Response from the NTA register",
-    lookupShapeNote:
-      "The field names are specified only in the NTA's PDF, so the response is shown as it arrives rather than reformatted on a guess.",
+    lookupResult: "NTA register lookup",
+    lookupFailed: "The lookup failed",
+    lookupVerificationEnv: "verification environment (fictitious sample data)",
+    lookupToday: "today",
+    "lookup.registered": "Registered as a qualified invoice issuer on {date}.",
+    "lookup.not-yet-registered": "Not yet registered on {date} — the transaction predates the registration.",
+    "lookup.expired": "Registration had expired by {date}.",
+    "lookup.revoked": "Registration had been revoked by {date}.",
+    "lookup.not-found": "The register publishes no record for this number.",
+    lookupName: "Published name",
+    lookupOnInvoice: "Name on the invoice",
+    lookupRegistered: "Registered on",
+    lookupExpired: "Expired on",
+    lookupRevoked: "Revoked on",
+    lookupUpdated: "Register last updated {date}.",
     legalNote:
       "This tool checks the form of a document. It is not tax advice and guarantees nothing about your filing.",
   },
